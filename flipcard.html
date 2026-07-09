@@ -1,0 +1,1083 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Recall — Smart Flashcards & Study Analytics</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,500;9..144,700;9..144,900&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0e1117; --bg-2:#161b25; --card:#1a2030; --card-2:#222a3d;
+    --border:rgba(255,255,255,.08); --border-strong:rgba(255,255,255,.16);
+    --text:#f5f0e6; --text-dim:#b8b2a3; --muted:#7a7568;
+    --amber:#ffb84d; --amber-2:#ff9416; --amber-glow:rgba(255,184,77,.35);
+    --mint:#6ee7a8; --mint-2:#34d399;
+    --coral:#ff7b6b; --coral-2:#fb6f5b;
+    --rose:#f43f5e;
+  }
+  *{box-sizing:border-box}
+  html,body{background:var(--bg);color:var(--text);font-family:'Plus Jakarta Sans',sans-serif;margin:0;min-height:100vh;overflow-x:hidden}
+  .font-display{font-family:'Fraunces',serif}
+  .tabular{font-variant-numeric:tabular-nums}
+
+  /* Layered ambient background */
+  .bg-ambient{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+  .orb{position:absolute;border-radius:50%;filter:blur(120px);opacity:.4;animation:drift 22s ease-in-out infinite}
+  .orb-1{width:560px;height:560px;background:radial-gradient(circle,#ff9416,transparent 70%);top:-140px;right:-120px}
+  .orb-2{width:640px;height:640px;background:radial-gradient(circle,#34d399,transparent 70%);bottom:-200px;left:-180px;animation-delay:-7s;animation-duration:28s}
+  .orb-3{width:420px;height:420px;background:radial-gradient(circle,#fb6f5b,transparent 70%);top:38%;left:42%;animation-delay:-13s;animation-duration:25s;opacity:.28}
+  @keyframes drift{0%,100%{transform:translate(0,0) scale(1)}33%{transform:translate(60px,-40px) scale(1.08)}66%{transform:translate(-50px,50px) scale(.95)}}
+  .grain{position:fixed;inset:0;pointer-events:none;z-index:1;opacity:.05;mix-blend-mode:overlay;
+    background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+
+  .surface{background:rgba(26,32,48,.62);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid var(--border);border-radius:24px}
+
+  /* 3D flip card */
+  .flip-container{perspective:1800px;width:100%;aspect-ratio:16/9;max-width:780px;margin:0 auto}
+  .flip-inner{position:relative;width:100%;height:100%;transform-style:preserve-3d;transition:transform .85s cubic-bezier(.4,0,.2,1)}
+  .flip-container.flipped .flip-inner{transform:rotateY(180deg)}
+  .flip-face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:28px;padding:clamp(28px,4vw,52px);display:flex;flex-direction:column;overflow:hidden}
+  .flip-back{transform:rotateY(180deg)}
+  .flip-front{background:linear-gradient(135deg,#1f2638 0%,#2b3450 50%,#222a3d 100%);border:1px solid var(--border-strong)}
+  .flip-back{background:linear-gradient(135deg,#2a2118 0%,#3d2a17 60%,#2b3450 100%);border:1px solid rgba(255,184,77,.32)}
+  .flip-front::before,.flip-back::before{content:'';position:absolute;width:340px;height:340px;border-radius:50%;filter:blur(70px);opacity:.4;pointer-events:none}
+  .flip-front::before{background:var(--amber);top:-120px;right:-100px}
+  .flip-back::before{background:var(--mint);bottom:-140px;left:-100px}
+  .deco-line{position:absolute;width:200%;height:1px;background:linear-gradient(90deg,transparent,rgba(255,184,77,.5),transparent);transform:rotate(-12deg);top:32%;left:-50%;pointer-events:none}
+
+  /* Buttons */
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:12px;font-weight:600;font-size:14px;transition:all .2s;cursor:pointer;border:1px solid transparent;white-space:nowrap}
+  .btn-primary{background:linear-gradient(135deg,var(--amber),var(--amber-2));color:#1a1208;box-shadow:0 8px 24px var(--amber-glow)}
+  .btn-primary:hover{transform:translateY(-2px);box-shadow:0 12px 32px var(--amber-glow)}
+  .btn-ghost{background:rgba(255,255,255,.05);color:var(--text);border-color:var(--border)}
+  .btn-ghost:hover{background:rgba(255,255,255,.1);border-color:var(--border-strong)}
+  .btn-correct{background:linear-gradient(135deg,var(--mint),var(--mint-2));color:#062b18;box-shadow:0 8px 24px rgba(52,211,153,.3)}
+  .btn-correct:hover{transform:translateY(-2px);box-shadow:0 12px 32px rgba(52,211,153,.42)}
+  .btn-incorrect{background:linear-gradient(135deg,var(--coral),var(--coral-2));color:#2b0805;box-shadow:0 8px 24px rgba(251,111,91,.3)}
+  .btn-incorrect:hover{transform:translateY(-2px);box-shadow:0 12px 32px rgba(251,111,91,.42)}
+  .btn-icon{width:40px;height:40px;padding:0;justify-content:center;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--border);color:var(--text-dim)}
+  .btn-icon:hover{background:rgba(255,255,255,.1);color:var(--text)}
+
+  .topic-chip{display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border-radius:11px;font-size:13px;font-weight:600;background:rgba(255,255,255,.04);border:1px solid var(--border);color:var(--text-dim);cursor:pointer;transition:all .2s}
+  .topic-chip:hover{background:rgba(255,255,255,.08);color:var(--text)}
+  .topic-chip.active{background:linear-gradient(135deg,var(--amber),var(--amber-2));color:#1a1208;border-color:transparent;box-shadow:0 6px 18px var(--amber-glow)}
+
+  .progress-bar{height:6px;background:rgba(255,255,255,.06);border-radius:3px;overflow:hidden}
+  .progress-fill{height:100%;background:linear-gradient(90deg,var(--amber),var(--mint));border-radius:3px;transition:width .4s cubic-bezier(.4,0,.2,1)}
+
+  .stat-card{background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:18px;padding:20px;position:relative;overflow:hidden;transition:all .3s}
+  .stat-card:hover{transform:translateY(-3px);border-color:var(--border-strong);background:rgba(255,255,255,.05)}
+  .stat-card::after{content:'';position:absolute;top:-30px;right:-30px;width:120px;height:120px;border-radius:50%;background:var(--accent-color,var(--amber));opacity:.08;filter:blur(40px)}
+
+  /* Streak */
+  .streak-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+  .streak-day{aspect-ratio:1;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--muted);position:relative;transition:all .2s}
+  .streak-day.studied{background:linear-gradient(135deg,var(--amber),var(--amber-2));color:#1a1208;border-color:transparent;font-weight:700}
+  .streak-day.today{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--amber)}
+  .streak-day.future{opacity:.35}
+
+  /* Modal */
+  .modal-overlay{position:fixed;inset:0;background:rgba(5,7,12,.75);backdrop-filter:blur(8px);z-index:100;display:flex;align-items:center;justify-content:center;padding:20px;opacity:0;pointer-events:none;transition:opacity .3s}
+  .modal-overlay.active{opacity:1;pointer-events:auto}
+  .modal{background:linear-gradient(135deg,#1f2638 0%,#1a2030 100%);border:1px solid var(--border-strong);border-radius:24px;padding:32px;max-width:560px;width:100%;max-height:90vh;overflow-y:auto;transform:scale(.95) translateY(20px);transition:transform .3s;box-shadow:0 32px 80px rgba(0,0,0,.5)}
+  .modal-overlay.active .modal{transform:scale(1) translateY(0)}
+
+  .field-label{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin-bottom:8px}
+  .field-input{width:100%;background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:12px;padding:14px 16px;color:var(--text);font-family:inherit;font-size:15px;transition:all .2s;resize:vertical}
+  .field-input:focus{outline:none;border-color:var(--amber);background:rgba(255,255,255,.06);box-shadow:0 0 0 3px rgba(255,184,77,.12)}
+  .field-input::placeholder{color:var(--muted)}
+
+  /* Toast */
+  .toast-container{position:fixed;bottom:24px;right:24px;z-index:200;display:flex;flex-direction:column;gap:8px}
+  .toast{background:rgba(26,32,48,.95);backdrop-filter:blur(20px);border:1px solid var(--border-strong);border-radius:14px;padding:14px 20px;color:var(--text);font-size:14px;font-weight:500;display:flex;align-items:center;gap:12px;transform:translateX(420px);opacity:0;transition:all .35s cubic-bezier(.4,0,.2,1);box-shadow:0 12px 32px rgba(0,0,0,.4);max-width:380px}
+  .toast.show{transform:translateX(0);opacity:1}
+  .toast.success{border-left:3px solid var(--mint)}
+  .toast.error{border-left:3px solid var(--coral)}
+  .toast.info{border-left:3px solid var(--amber)}
+
+  /* Animations */
+  @keyframes pulse-soft{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.7;transform:scale(.96)}}
+  .pulse-soft{animation:pulse-soft 2s ease-in-out infinite}
+  @keyframes count-bounce{0%{transform:scale(.6);opacity:0}60%{transform:scale(1.15)}100%{transform:scale(1);opacity:1}}
+  .count-bounce{animation:count-bounce .5s cubic-bezier(.4,0,.2,1)}
+  @keyframes streak-burst{0%{transform:scale(1)}50%{transform:scale(1.25);filter:drop-shadow(0 0 16px var(--amber))}100%{transform:scale(1)}}
+  .streak-burst{animation:streak-burst .6s ease-out}
+  @keyframes flame-flicker{0%,100%{transform:scale(1) rotate(-2deg)}50%{transform:scale(1.06) rotate(2deg)}}
+  .flame{animation:flame-flicker 1.4s ease-in-out infinite;transform-origin:bottom center}
+
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.1);border-radius:5px}
+  ::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.18)}
+
+  /* Reduced motion */
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
+  }
+
+  kbd{font-family:'Plus Jakarta Sans',sans-serif}
+</style>
+</head>
+<body>
+  <div class="bg-ambient">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+  <div class="grain"></div>
+
+  <!-- Header -->
+  <header class="relative z-10 border-b border-white/5">
+    <div class="max-w-7xl mx-auto px-6 py-5 flex items-center justify-between gap-4 flex-wrap">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-300 to-orange-600 flex items-center justify-center shadow-lg shadow-orange-500/30">
+          <i class="fa-solid fa-bolt-lightning text-stone-900 text-lg"></i>
+        </div>
+        <div>
+          <h1 class="font-display font-black text-2xl leading-none tracking-tight">Recall</h1>
+          <p class="text-xs text-[var(--muted)] mt-1">Smart flashcards · Analytics</p>
+        </div>
+      </div>
+
+      <nav class="hidden md:flex items-center gap-1">
+        <a href="#study" class="btn btn-ghost" style="border:none;background:transparent">Study</a>
+        <a href="#dashboard" class="btn btn-ghost" style="border:none;background:transparent">Dashboard</a>
+        <a href="#library" class="btn btn-ghost" style="border:none;background:transparent">Library</a>
+      </nav>
+
+      <div class="flex items-center gap-3">
+        <div class="surface px-4 py-2 flex items-center gap-2.5">
+          <i class="fa-solid fa-fire text-[var(--amber)] flame"></i>
+          <div class="leading-tight">
+            <div class="text-[10px] uppercase tracking-wider text-[var(--muted)] font-bold">Streak</div>
+            <div class="font-display font-bold text-lg tabular" id="streakHeader">0</div>
+          </div>
+        </div>
+        <button class="btn btn-primary" onclick="openCardModal()">
+          <i class="fa-solid fa-plus"></i>New Card
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="relative z-10 max-w-7xl mx-auto px-6 py-10 space-y-12">
+
+    <!-- Hero / Study Section -->
+    <section id="study">
+      <div class="flex items-end justify-between mb-7 flex-wrap gap-4">
+        <div>
+          <div class="text-[var(--amber)] text-xs font-bold tracking-[0.2em] uppercase mb-3 flex items-center gap-2">
+            <span class="w-6 h-px bg-[var(--amber)]"></span>Study Session
+          </div>
+          <h2 class="font-display font-black text-5xl md:text-6xl leading-[0.95] tracking-tight">
+            Test your<br><span class="italic text-[var(--amber)]">recall.</span>
+          </h2>
+        </div>
+        <p class="text-[var(--text-dim)] max-w-sm leading-relaxed text-sm">
+          Flip the card, rate your answer honestly. The dashboard learns from every response — your weak spots get revisited, your streak grows daily.
+        </p>
+      </div>
+
+      <!-- Topic chips -->
+      <div class="flex items-center gap-2 mb-6 overflow-x-auto pb-2 -mx-1 px-1" id="topicChips"></div>
+
+      <div class="grid lg:grid-cols-[1fr_320px] gap-8 items-start">
+        <!-- Flashcard column -->
+        <div>
+          <div class="flex items-center justify-between mb-4 text-sm">
+            <div class="flex items-center gap-4">
+              <span class="text-[var(--muted)] font-semibold uppercase tracking-wider text-xs">Card</span>
+              <span class="font-display font-bold text-xl tabular">
+                <span id="currentCardNum">1</span><span class="text-[var(--muted)] font-normal"> / </span><span id="totalCards" class="text-[var(--muted)]">1</span>
+              </span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button class="btn-icon" onclick="prevCard()" title="Previous (←)" aria-label="Previous card"><i class="fa-solid fa-chevron-left"></i></button>
+              <button class="btn-icon" onclick="nextCard()" title="Next (→)" aria-label="Next card"><i class="fa-solid fa-chevron-right"></i></button>
+            </div>
+          </div>
+
+          <div class="progress-bar mb-5">
+            <div class="progress-fill" id="progressFill" style="width:100%"></div>
+          </div>
+
+          <!-- Flip Card -->
+          <div class="flip-container" id="flipContainer" onclick="flipCard()">
+            <div class="flip-inner">
+              <!-- Front -->
+              <div class="flip-face flip-front">
+                <div class="deco-line"></div>
+                <div class="flex justify-between items-start relative z-10">
+                  <span class="text-[10px] uppercase tracking-[0.2em] text-[var(--amber)] font-bold flex items-center gap-2">
+                    <i class="fa-solid fa-circle text-[5px] pulse-soft"></i>Question
+                  </span>
+                  <span id="cardTopic" class="text-[10px] uppercase tracking-[0.15em] text-[var(--muted)] font-bold"></span>
+                </div>
+                <div class="flex-1 flex flex-col justify-center relative z-10">
+                  <p id="cardQuestion" class="font-display font-medium text-2xl md:text-4xl leading-[1.15]"></p>
+                </div>
+                <div class="flex justify-between items-center relative z-10">
+                  <span class="text-xs text-[var(--muted)]">Click card or press <kbd class="px-1.5 py-0.5 bg-white/5 border border-white/10 rounded text-[10px]">Space</kbd></span>
+                  <span class="text-xs text-[var(--text-dim)] flex items-center gap-2">
+                    <i class="fa-solid fa-rotate text-[var(--amber)]"></i>Flip
+                  </span>
+                </div>
+              </div>
+              <!-- Back -->
+              <div class="flip-face flip-back">
+                <div class="flex justify-between items-start relative z-10">
+                  <span class="text-[10px] uppercase tracking-[0.2em] text-[var(--mint)] font-bold flex items-center gap-2">
+                    <i class="fa-solid fa-check text-[8px]"></i>Answer
+                  </span>
+                  <span class="text-xs text-[var(--muted)] font-semibold tabular" id="cardTimesReviewed"></span>
+                </div>
+                <div class="flex-1 flex flex-col justify-center relative z-10">
+                  <p id="cardAnswer" class="font-display text-xl md:text-3xl leading-[1.25] text-[var(--text)]"></p>
+                </div>
+                <div class="flex items-center justify-between gap-3 relative z-10" id="ratingControls">
+                  <span class="text-xs text-[var(--muted)] hidden sm:inline">How did you do?</span>
+                  <div class="flex gap-2 ml-auto">
+                    <button class="btn btn-incorrect" onclick="rateCard(false, event)" title="Mark incorrect">
+                      <i class="fa-solid fa-xmark"></i><span class="hidden sm:inline">Missed</span>
+                    </button>
+                    <button class="btn btn-correct" onclick="rateCard(true, event)" title="Mark correct">
+                      <i class="fa-solid fa-check"></i><span class="hidden sm:inline">Got it</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between mt-6 flex-wrap gap-3">
+            <div class="flex items-center gap-2">
+              <button class="btn btn-ghost" onclick="openCardModal(null)" title="Add new card">
+                <i class="fa-solid fa-plus"></i><span class="hidden sm:inline">Add</span>
+              </button>
+              <button class="btn btn-ghost" onclick="editCurrentCard()" title="Edit this card">
+                <i class="fa-solid fa-pen"></i><span class="hidden sm:inline">Edit</span>
+              </button>
+              <button class="btn btn-ghost" onclick="deleteCurrentCard()" title="Delete this card">
+                <i class="fa-solid fa-trash"></i><span class="hidden sm:inline">Delete</span>
+              </button>
+            </div>
+            <button class="btn btn-ghost" onclick="shuffleCards()">
+              <i class="fa-solid fa-shuffle"></i>Shuffle
+            </button>
+          </div>
+        </div>
+
+        <!-- Side: Session Stats + Today -->
+        <div class="space-y-4">
+          <div class="surface p-6">
+            <div class="flex items-center justify-between mb-5">
+              <h3 class="font-display font-bold text-lg">This Session</h3>
+              <span class="text-xs text-[var(--muted)] tabular" id="sessionTime">00:00</span>
+            </div>
+            <div class="space-y-3">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2 text-sm">
+                  <div class="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center"><i class="fa-solid fa-check text-[var(--mint)] text-xs"></i></div>
+                  <span class="text-[var(--text-dim)]">Correct</span>
+                </div>
+                <span class="font-display font-bold text-2xl tabular text-[var(--mint)]" id="sessionCorrect">0</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2 text-sm">
+                  <div class="w-8 h-8 rounded-lg bg-rose-500/10 flex items-center justify-center"><i class="fa-solid fa-xmark text-[var(--coral)] text-xs"></i></div>
+                  <span class="text-[var(--text-dim)]">Missed</span>
+                </div>
+                <span class="font-display font-bold text-2xl tabular text-[var(--coral)]" id="sessionIncorrect">0</span>
+              </div>
+              <div class="h-px bg-white/5 my-1"></div>
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2 text-sm">
+                  <div class="w-8 h-8 rounded-lg bg-amber-500/10 flex items-center justify-center"><i class="fa-solid fa-percent text-[var(--amber)] text-xs"></i></div>
+                  <span class="text-[var(--text-dim)]">Accuracy</span>
+                </div>
+                <span class="font-display font-bold text-2xl tabular" id="sessionAccuracy">—</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="surface p-6">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="font-display font-bold text-lg">Streak</h3>
+              <div class="flex items-center gap-1.5">
+                <i class="fa-solid fa-fire text-[var(--amber)] flame"></i>
+                <span class="font-display font-bold text-2xl tabular" id="streakDays">0</span>
+                <span class="text-xs text-[var(--muted)]">days</span>
+              </div>
+            </div>
+            <div class="text-xs text-[var(--muted)] mb-2 font-semibold uppercase tracking-wider">Last 4 weeks</div>
+            <div id="streakGrid" class="grid grid-cols-7 gap-1.5"></div>
+            <div class="mt-4 pt-4 border-t border-white/5 flex items-center justify-between text-xs">
+              <span class="text-[var(--muted)]">Best streak</span>
+              <span class="font-bold tabular text-[var(--text)]" id="bestStreak">0 days</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dashboard -->
+    <section id="dashboard">
+      <div class="flex items-end justify-between mb-7 flex-wrap gap-4">
+        <div>
+          <div class="text-[var(--mint)] text-xs font-bold tracking-[0.2em] uppercase mb-3 flex items-center gap-2">
+            <span class="w-6 h-px bg-[var(--mint)]"></span>Performance
+          </div>
+          <h2 class="font-display font-black text-4xl md:text-5xl leading-[0.95] tracking-tight">Your <span class="italic text-[var(--mint)]">dashboard.</span></h2>
+        </div>
+        <div class="text-sm text-[var(--text-dim)]">Updates live as you study.</div>
+      </div>
+
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        <div class="stat-card" style="--accent-color:var(--amber)">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs text-[var(--muted)] font-bold uppercase tracking-wider">Total Cards</span>
+            <i class="fa-solid fa-layer-group text-[var(--amber)]"></i>
+          </div>
+          <div class="font-display font-black text-4xl tabular" id="totalCardsStat">0</div>
+          <div class="text-xs text-[var(--muted)] mt-1" id="totalCardsSub">across all topics</div>
+        </div>
+        <div class="stat-card" style="--accent-color:var(--mint)">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs text-[var(--muted)] font-bold uppercase tracking-wider">Cards Mastered</span>
+            <i class="fa-solid fa-graduation-cap text-[var(--mint)]"></i>
+          </div>
+          <div class="font-display font-black text-4xl tabular text-[var(--mint)]" id="masteredStat">0</div>
+          <div class="text-xs text-[var(--muted)] mt-1" id="masteredSub">rated correct 3+ times</div>
+        </div>
+        <div class="stat-card" style="--accent-color:var(--coral)">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs text-[var(--muted)] font-bold uppercase tracking-wider">Avg Accuracy</span>
+            <i class="fa-solid fa-chart-line text-[var(--coral)]"></i>
+          </div>
+          <div class="font-display font-black text-4xl tabular" id="avgAccuracy">0%</div>
+          <div class="text-xs text-[var(--muted)] mt-1">last 7 days</div>
+        </div>
+        <div class="stat-card" style="--accent-color:#60a5fa">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs text-[var(--muted)] font-bold uppercase tracking-wider">Study Time</span>
+            <i class="fa-solid fa-clock text-blue-400"></i>
+          </div>
+          <div class="font-display font-black text-4xl tabular" id="studyTime">0m</div>
+          <div class="text-xs text-[var(--muted)] mt-1">last 7 days</div>
+        </div>
+      </div>
+
+      <div class="grid lg:grid-cols-[1.6fr_1fr] gap-6">
+        <div class="surface p-6">
+          <div class="flex items-center justify-between mb-5 flex-wrap gap-2">
+            <div>
+              <h3 class="font-display font-bold text-xl">Weekly Score Trend</h3>
+              <p class="text-xs text-[var(--muted)] mt-1">Accuracy % across your last 7 study days</p>
+            </div>
+            <div class="flex items-center gap-3 text-xs">
+              <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[var(--amber)]"></span><span class="text-[var(--text-dim)]">Accuracy</span></div>
+              <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[var(--mint)]"></span><span class="text-[var(--text-dim)]">Reviewed</span></div>
+            </div>
+          </div>
+          <div class="h-72 relative"><canvas id="weeklyChart"></canvas></div>
+        </div>
+
+        <div class="surface p-6">
+          <h3 class="font-display font-bold text-xl mb-1">Topic Breakdown</h3>
+          <p class="text-xs text-[var(--muted)] mb-5">Mastery level per category</p>
+          <div id="topicMastery" class="space-y-4"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Library -->
+    <section id="library">
+      <div class="flex items-end justify-between mb-7 flex-wrap gap-4">
+        <div>
+          <div class="text-[var(--coral)] text-xs font-bold tracking-[0.2em] uppercase mb-3 flex items-center gap-2">
+            <span class="w-6 h-px bg-[var(--coral)]"></span>Library
+          </div>
+          <h2 class="font-display font-black text-4xl md:text-5xl leading-[0.95] tracking-tight">All <span class="italic text-[var(--coral)]">cards.</span></h2>
+        </div>
+        <div class="flex items-center gap-3 flex-wrap">
+          <div class="relative">
+            <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-[var(--muted)] text-sm"></i>
+            <input type="text" id="searchInput" placeholder="Search cards..." class="field-input pl-11 py-2.5 text-sm w-64">
+          </div>
+          <button class="btn btn-primary" onclick="openCardModal()"><i class="fa-solid fa-plus"></i>New</button>
+        </div>
+      </div>
+      <div id="cardLibrary" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+    <footer class="pt-8 pb-12 text-center text-sm text-[var(--muted)]">
+      Built for focus. Your data lives in your browser only.
+    </footer>
+  </main>
+
+  <!-- Modal -->
+  <div class="modal-overlay" id="cardModal" onclick="if(event.target===this)closeCardModal()">
+    <div class="modal">
+      <div class="flex items-center justify-between mb-6">
+        <h3 class="font-display font-bold text-2xl" id="modalTitle">New Flashcard</h3>
+        <button class="btn-icon" onclick="closeCardModal()" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <form id="cardForm" class="space-y-5" onsubmit="saveCard(event)">
+        <div>
+          <label class="field-label">Topic</label>
+          <select id="modalTopic" class="field-input" required></select>
+        </div>
+        <div>
+          <label class="field-label">Question</label>
+          <textarea id="modalQuestion" class="field-input" rows="3" placeholder="What's the question?" required></textarea>
+        </div>
+        <div>
+          <label class="field-label">Answer</label>
+          <textarea id="modalAnswer" class="field-input" rows="3" placeholder="And the answer is..." required></textarea>
+        </div>
+        <div class="flex gap-2 items-center">
+          <input type="checkbox" id="modalNewTopicFlag" class="accent-amber-400" onchange="document.getElementById('newTopicWrap').style.display=this.checked?'block':'none';document.getElementById('modalTopic').style.display=this.checked?'none':'block'">
+          <label for="modalNewTopicFlag" class="text-sm text-[var(--text-dim)] cursor-pointer">Create new topic instead</label>
+        </div>
+        <div id="newTopicWrap" style="display:none">
+          <label class="field-label">New Topic Name</label>
+          <input type="text" id="modalNewTopic" class="field-input" placeholder="e.g. Music Theory">
+        </div>
+        <div class="flex justify-end gap-3 pt-4 border-t border-white/5">
+          <button type="button" class="btn btn-ghost" onclick="closeCardModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i>Save Card</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+<script>
+/* ============== STATE & STORAGE ============== */
+const STORAGE_KEY = 'recall_app_v2';
+const state = {
+  cards: [],
+  topics: [],
+  currentTopic: 'all',
+  currentCardIdx: 0,
+  isFlipped: false,
+  weeklyData: [],
+  streak: 0,
+  bestStreak: 0,
+  lastStudyDate: null,
+  studiedDates: [],
+  session: { correct: 0, incorrect: 0, startTime: Date.now(), studyTimeMs: 0 },
+  editingCardId: null
+};
+
+const topicColors = {
+  'JavaScript':'#ffb84d', 'World Capitals':'#6ee7a8',
+  'Science':'#ff7b6b', 'History':'#a78bfa', 'Mathematics':'#60a5fa',
+  'Languages':'#f472b6', 'General':'#fbbf24'
+};
+const getTopicColor = t => topicColors[t] || '#94a3b8';
+
+function defaultData(){
+  const today = new Date();
+  const daysAgo = n => { const d = new Date(today); d.setDate(d.getDate()-n); return d.toISOString().slice(0,10); };
+  const seedStreak = ['s','s','s','s','s','s','s']; // last 7 days studied
+  return {
+    cards: [
+      { id: uid(), topic:'JavaScript', question:'What does the `===` operator check that `==` does not?', answer:'Type and value equality. `===` performs strict comparison without type coercion, while `==` converts operands to a common type first.', timesCorrect:6, timesIncorrect:1, lastReviewed:daysAgo(1), createdAt:daysAgo(20) },
+      { id: uid(), topic:'JavaScript', question:'What is a closure in JavaScript?', answer:'A function that retains access to variables from its lexical scope, even after the outer function has finished executing.', timesCorrect:4, timesIncorrect:2, lastReviewed:daysAgo(2), createdAt:daysAgo(18) },
+      { id: uid(), topic:'JavaScript', question:'What does `Array.prototype.reduce` do?', answer:'It executes a reducer function on each element, accumulating a single output value (can be number, object, array, etc).', timesCorrect:3, timesIncorrect:1, lastReviewed:daysAgo(3), createdAt:daysAgo(15) },
+      { id: uid(), topic:'World Capitals', question:'What is the capital of Australia?', answer:'Canberra — not Sydney or Melbourne, which are larger but were never the capital.', timesCorrect:7, timesIncorrect:0, lastReviewed:daysAgo(1), createdAt:daysAgo(25) },
+      { id: uid(), topic:'World Capitals', question:'What is the capital of Brazil?', answer:'Brasília, a planned city that replaced Rio de Janeiro as capital in 1960.', timesCorrect:2, timesIncorrect:3, lastReviewed:daysAgo(2), createdAt:daysAgo(14) },
+      { id: uid(), topic:'World Capitals', question:'What is the capital of Canada?', answer:'Ottawa, in the province of Ontario.', timesCorrect:5, timesIncorrect:1, lastReviewed:daysAgo(4), createdAt:daysAgo(12) },
+      { id: uid(), topic:'Science', question:'What is the powerhouse of the cell?', answer:'The mitochondrion — it generates ATP through cellular respiration.', timesCorrect:8, timesIncorrect:0, lastReviewed:daysAgo(1), createdAt:daysAgo(30) },
+      { id: uid(), topic:'Science', question:'What is the speed of light in vacuum (approx)?', answer:'Approximately 299,792,458 meters per second (about 3 × 10⁸ m/s).', timesCorrect:3, timesIncorrect:2, lastReviewed:daysAgo(3), createdAt:daysAgo(10) },
+      { id: uid(), topic:'Science', question:'What is Newton\'s second law of motion?', answer:'F = ma. The net force on an object equals its mass times its acceleration.', timesCorrect:4, timesIncorrect:1, lastReviewed:daysAgo(2), createdAt:daysAgo(8) },
+      { id: uid(), topic:'History', question:'In which year did World War II end?', answer:'1945. Germany surrendered in May, Japan in September after atomic bombings.', timesCorrect:6, timesIncorrect:0, lastReviewed:daysAgo(5), createdAt:daysAgo(22) },
+      { id: uid(), topic:'History', question:'Who was the first Emperor of unified China?', answer:'Qin Shi Huang, who unified China in 221 BCE and gave his name to the country.', timesCorrect:1, timesIncorrect:2, lastReviewed:daysAgo(6), createdAt:daysAgo(7) },
+      { id: uid(), topic:'Mathematics', question:'What is the derivative of sin(x)?', answer:'cos(x). The derivative of cos(x) is -sin(x), and so on cyclically.', timesCorrect:4, timesIncorrect:1, lastReviewed:daysAgo(2), createdAt:daysAgo(11) }
+    ],
+    topics: ['JavaScript','World Capitals','Science','History','Mathematics'],
+    weeklyData: [ {date:daysAgo(6),correct:8,incorrect:2,reviewed:10},
+                  {date:daysAgo(5),correct:6,incorrect:1,reviewed:7},
+                  {date:daysAgo(4),correct:9,incorrect:3,reviewed:12},
+                  {date:daysAgo(3),correct:7,incorrect:2,reviewed:9},
+                  {date:daysAgo(2),correct:11,incorrect:1,reviewed:12},
+                  {date:daysAgo(1),correct:10,incorrect:0,reviewed:10},
+                  {date:daysAgo(0),correct:0,incorrect:0,reviewed:0} ],
+    streak: 7,
+    bestStreak: 12,
+    lastStudyDate: daysAgo(0),
+    studiedDates: [daysAgo(13),daysAgo(11),daysAgo(10),daysAgo(9),daysAgo(8),daysAgo(7),daysAgo(6),daysAgo(5),daysAgo(4),daysAgo(3),daysAgo(2),daysAgo(1),daysAgo(0)],
+    totalStudyTimeMs: 3120000
+  };
+}
+
+function uid(){ return 'c'+Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-4); }
+
+function loadState(){
+  try{
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if(saved){ Object.assign(state, JSON.parse(saved)); }
+    else { const d = defaultData(); Object.assign(state, d); saveState(); }
+  }catch(e){ console.error('Load error', e); Object.assign(state, defaultData()); }
+  if(!state.session) state.session = { correct:0, incorrect:0, startTime:Date.now(), studyTimeMs:0 };
+  state.session.startTime = Date.now();
+  state.editingCardId = null;
+  state.isFlipped = false;
+}
+function saveState(){
+  const { session, editingCardId, isFlipped, currentCardIdx, currentTopic, ...persisted } = state;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
+}
+
+/* ============== CARD NAVIGATION ============== */
+function getFilteredCards(){
+  if(state.currentTopic === 'all') return state.cards;
+  return state.cards.filter(c => c.topic === state.currentTopic);
+}
+
+function renderCard(){
+  const cards = getFilteredCards();
+  if(cards.length === 0){
+    document.getElementById('cardQuestion').textContent = 'No cards in this topic yet.';
+    document.getElementById('cardAnswer').textContent = 'Add your first card to start studying.';
+    document.getElementById('cardTopic').textContent = '';
+    document.getElementById('cardTimesReviewed').textContent = '';
+    document.getElementById('currentCardNum').textContent = 0;
+    document.getElementById('totalCards').textContent = 0;
+    document.getElementById('progressFill').style.width = '0%';
+    return;
+  }
+  if(state.currentCardIdx >= cards.length) state.currentCardIdx = 0;
+  if(state.currentCardIdx < 0) state.currentCardIdx = cards.length - 1;
+  const card = cards[state.currentCardIdx];
+
+  // Reset flip
+  state.isFlipped = false;
+  document.getElementById('flipContainer').classList.remove('flipped');
+
+  document.getElementById('cardQuestion').textContent = card.question;
+  document.getElementById('cardAnswer').textContent = card.answer;
+  document.getElementById('cardTopic').textContent = card.topic;
+  const total = card.timesCorrect + card.timesIncorrect;
+  document.getElementById('cardTimesReviewed').textContent = total > 0 ? `Reviewed ${total}×` : 'New card';
+  document.getElementById('currentCardNum').textContent = state.currentCardIdx + 1;
+  document.getElementById('totalCards').textContent = cards.length;
+  const pct = ((state.currentCardIdx + 1) / cards.length) * 100;
+  document.getElementById('progressFill').style.width = pct + '%';
+}
+
+function flipCard(){
+  if(getFilteredCards().length === 0) return;
+  state.isFlipped = !state.isFlipped;
+  document.getElementById('flipContainer').classList.toggle('flipped', state.isFlipped);
+}
+function nextCard(){
+  const cards = getFilteredCards();
+  if(cards.length === 0) return;
+  state.currentCardIdx = (state.currentCardIdx + 1) % cards.length;
+  renderCard();
+}
+function prevCard(){
+  const cards = getFilteredCards();
+  if(cards.length === 0) return;
+  state.currentCardIdx = (state.currentCardIdx - 1 + cards.length) % cards.length;
+  renderCard();
+}
+function shuffleCards(){
+  const cards = getFilteredCards();
+  if(cards.length < 2) return;
+  // Shuffle in place: rebuild state.cards with shuffled order of filtered subset
+  const filtered = cards.slice();
+  for(let i=filtered.length-1;i>0;i--){
+    const j = Math.floor(Math.random()*(i+1));
+    [filtered[i],filtered[j]] = [filtered[j],filtered[i]];
+  }
+  // Replace those cards in state.cards
+  const otherCards = state.cards.filter(c => state.currentTopic !== 'all' && c.topic !== state.currentTopic);
+  state.cards = state.currentTopic === 'all' ? filtered : [...filtered, ...otherCards];
+  state.currentCardIdx = 0;
+  renderCard();
+  renderLibrary();
+  toast('Shuffled','info');
+}
+
+/* ============== RATING ============== */
+function rateCard(correct, event){
+  if(event) event.stopPropagation();
+  if(!state.isFlipped) return; // must be flipped to rate
+  const cards = getFilteredCards();
+  const card = cards[state.currentCardIdx];
+  if(!card) return;
+
+  if(correct){
+    card.timesCorrect = (card.timesCorrect||0) + 1;
+    state.session.correct++;
+    toast('Marked correct','success');
+  }else{
+    card.timesIncorrect = (card.timesIncorrect||0) + 1;
+    state.session.incorrect++;
+    toast('Marked missed — revisit soon','error');
+  }
+  card.lastReviewed = new Date().toISOString().slice(0,10);
+
+  // Update weekly data for today
+  const today = new Date().toISOString().slice(0,10);
+  let todayEntry = state.weeklyData.find(d => d.date === today);
+  if(!todayEntry){
+    todayEntry = { date: today, correct:0, incorrect:0, reviewed:0 };
+    state.weeklyData.push(todayEntry);
+    // Keep last 7
+    state.weeklyData = state.weeklyData.slice(-7);
+  }
+  todayEntry.correct += correct ? 1 : 0;
+  todayEntry.incorrect += correct ? 0 : 1;
+  todayEntry.reviewed += 1;
+
+  // Update streak
+  updateStreak();
+
+  saveState();
+  updateSessionStats();
+  renderDashboard();
+  renderStreakGrid();
+  renderLibrary();
+
+  // Auto-advance after short delay
+  setTimeout(() => { nextCard(); }, 350);
+}
+
+function updateStreak(){
+  const today = new Date().toISOString().slice(0,10);
+  if(state.lastStudyDate === today) return; // already counted
+  // Check if yesterday
+  const yesterday = new Date(); yesterday.setDate(yesterday.getDate()-1);
+  const yStr = yesterday.toISOString().slice(0,10);
+  if(state.lastStudyDate === yStr || state.lastStudyDate === null){
+    state.streak += 1;
+  } else {
+    state.streak = 1; // reset
+  }
+  state.lastStudyDate = today;
+  if(!state.studiedDates.includes(today)) state.studiedDates.push(today);
+  if(state.streak > state.bestStreak) state.bestStreak = state.streak;
+
+  // Animate streak number
+  const el = document.getElementById('streakDays');
+  const hdr = document.getElementById('streakHeader');
+  el.classList.remove('streak-burst'); void el.offsetWidth; el.classList.add('streak-burst');
+  if(hdr){ hdr.classList.remove('streak-burst'); void hdr.offsetWidth; hdr.classList.add('streak-burst'); }
+  el.addEventListener('animationend', () => el.classList.remove('streak-burst'), {once:true});
+}
+
+/* ============== SESSION ============== */
+function updateSessionStats(){
+  const correct = state.session.correct;
+  const incorrect = state.session.incorrect;
+  const total = correct + incorrect;
+  document.getElementById('sessionCorrect').textContent = correct;
+  document.getElementById('sessionIncorrect').textContent = incorrect;
+  const el = document.getElementById('sessionAccuracy');
+  if(total === 0){ el.textContent = '—'; el.style.color = ''; }
+  else {
+    const pct = Math.round((correct / total) * 100);
+    el.textContent = pct + '%';
+    el.style.color = pct >= 70 ? 'var(--mint)' : pct >= 40 ? 'var(--amber)' : 'var(--coral)';
+  }
+}
+function tickSessionTime(){
+  const elapsed = Date.now() - state.session.startTime;
+  const mins = Math.floor(elapsed / 60000);
+  const secs = Math.floor((elapsed % 60000) / 1000);
+  document.getElementById('sessionTime').textContent = `${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}`;
+}
+
+/* ============== TOPIC CHIPS ============== */
+function renderTopicChips(){
+  const wrap = document.getElementById('topicChips');
+  const topics = ['all', ...state.topics];
+  wrap.innerHTML = topics.map(t => {
+    const isActive = state.currentTopic === t;
+    const label = t === 'all' ? 'All Topics' : t;
+    const count = t === 'all' ? state.cards.length : state.cards.filter(c => c.topic === t).length;
+    const dot = t === 'all' ? '' : `<span class="w-2 h-2 rounded-full" style="background:${getTopicColor(t)}"></span>`;
+    return `<button class="topic-chip ${isActive?'active':''}" onclick="selectTopic('${t.replace(/'/g,"\\'")}')" data-topic="${t}">
+      ${dot}<span>${label}</span><span class="opacity-60 text-xs">${count}</span>
+    </button>`;
+  }).join('');
+}
+function selectTopic(topic){
+  state.currentTopic = topic;
+  state.currentCardIdx = 0;
+  renderTopicChips();
+  renderCard();
+}
+
+/* ============== DASHBOARD ============== */
+let weeklyChart;
+function renderDashboard(){
+  // Stats
+  const totalCards = state.cards.length;
+  const mastered = state.cards.filter(c => c.timesCorrect >= 3 && c.timesCorrect > c.timesIncorrect).length;
+  const last7 = state.weeklyData.slice(-7);
+  const totalCorrect = last7.reduce((s,d)=>s+d.correct,0);
+  const totalReviewed = last7.reduce((s,d)=>s+d.reviewed,0);
+  const avgAcc = totalReviewed ? Math.round((totalCorrect/totalReviewed)*100) : 0;
+  const studyMins = Math.round((state.totalStudyTimeMs || 0) / 60000);
+
+  animateNumber('totalCardsStat', totalCards);
+  animateNumber('masteredStat', mastered);
+  document.getElementById('avgAccuracy').textContent = avgAcc + '%';
+  document.getElementById('studyTime').textContent = studyMins >= 60 ? `${Math.floor(studyMins/60)}h ${studyMins%60}m` : `${studyMins}m`;
+  document.getElementById('totalCardsSub').textContent = `across ${state.topics.length} topics`;
+  document.getElementById('masteredSub').textContent = `${Math.round((mastered/Math.max(totalCards,1))*100)}% of library`;
+  document.getElementById('bestStreak').textContent = state.bestStreak + ' days';
+  document.getElementById('streakDays').textContent = state.streak;
+  const sh = document.getElementById('streakHeader'); if(sh) sh.textContent = state.streak;
+
+  // Weekly chart
+  renderWeeklyChart();
+  // Topic mastery
+  renderTopicMastery();
+}
+
+function animateNumber(id, target){
+  const el = document.getElementById(id);
+  const current = parseInt(el.textContent) || 0;
+  if(current === target){ el.textContent = target; return; }
+  const step = target > current ? 1 : -1;
+  let val = current;
+  const tick = () => {
+    val += step;
+    el.textContent = val;
+    if(val !== target) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function renderWeeklyChart(){
+  const ctx = document.getElementById('weeklyChart').getContext('2d');
+  const data = state.weeklyData.slice(-7);
+  const labels = data.map(d => {
+    const dt = new Date(d.date);
+    return dt.toLocaleDateString('en-US',{weekday:'short'});
+  });
+  const accuracy = data.map(d => d.reviewed ? Math.round((d.correct/d.reviewed)*100) : 0);
+  const reviewed = data.map(d => d.reviewed);
+
+  // Gradient for accuracy
+  const grad = ctx.createLinearGradient(0,0,0,280);
+  grad.addColorStop(0,'rgba(255,184,77,0.45)');
+  grad.addColorStop(1,'rgba(255,184,77,0.02)');
+
+  if(weeklyChart) weeklyChart.destroy();
+  weeklyChart = new Chart(ctx, {
+    type:'line',
+    data:{
+      labels,
+      datasets:[
+        { label:'Accuracy %', data:accuracy, borderColor:'#ffb84d', backgroundColor:grad, fill:true, tension:.4, borderWidth:3, pointBackgroundColor:'#ffb84d', pointBorderColor:'#0e1117', pointBorderWidth:2, pointRadius:5, pointHoverRadius:7, yAxisID:'y' },
+        { label:'Cards Reviewed', data:reviewed, borderColor:'#6ee7a8', backgroundColor:'rgba(110,231,168,0.08)', fill:false, tension:.4, borderWidth:2, borderDash:[6,4], pointBackgroundColor:'#6ee7a8', pointBorderColor:'#0e1117', pointBorderWidth:2, pointRadius:4, pointHoverRadius:6, yAxisID:'y1' }
+      ]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      interaction:{ mode:'index', intersect:false },
+      plugins:{
+        legend:{ display:false },
+        tooltip:{
+          backgroundColor:'rgba(14,17,23,.95)', borderColor:'rgba(255,255,255,.15)', borderWidth:1,
+          padding:12, titleColor:'#f5f0e6', bodyColor:'#b8b2a3', titleFont:{family:'Plus Jakarta Sans', weight:'700'},
+          callbacks:{
+            label: ctx => {
+              if(ctx.datasetIndex === 0) return `Accuracy: ${ctx.parsed.y}%`;
+              return `Reviewed: ${ctx.parsed.y} cards`;
+            }
+          }
+        }
+      },
+      scales:{
+        x:{ grid:{ display:false }, ticks:{ color:'#7a7568', font:{family:'Plus Jakarta Sans', weight:'600'} }, border:{ display:false } },
+        y:{ position:'left', min:0, max:100, grid:{ color:'rgba(255,255,255,.05)' }, ticks:{ color:'#7a7568', callback:v=>v+'%', font:{family:'Plus Jakarta Sans'} }, border:{ display:false } },
+        y1:{ position:'right', min:0, grid:{ display:false }, ticks:{ color:'#7a7568', font:{family:'Plus Jakarta Sans'} }, border:{ display:false } }
+      }
+    }
+  });
+}
+
+function renderTopicMastery(){
+  const wrap = document.getElementById('topicMastery');
+  if(state.topics.length === 0){ wrap.innerHTML = '<p class="text-sm text-[var(--muted)]">No topics yet.</p>'; return; }
+  wrap.innerHTML = state.topics.map(topic => {
+    const cards = state.cards.filter(c => c.topic === topic);
+    const total = cards.length;
+    const mastered = cards.filter(c => c.timesCorrect >= 3 && c.timesCorrect > c.timesIncorrect).length;
+    const pct = total ? Math.round((mastered/total)*100) : 0;
+    const color = getTopicColor(topic);
+    return `<div>
+      <div class="flex items-center justify-between mb-2">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full" style="background:${color}"></span>
+          <span class="font-semibold text-sm">${topic}</span>
+        </div>
+        <span class="text-xs text-[var(--muted)] tabular">${mastered}/${total} · ${pct}%</span>
+      </div>
+      <div class="progress-bar"><div class="progress-fill" style="width:${pct}%;background:linear-gradient(90deg,${color},${color}cc)"></div></div>
+    </div>`;
+  }).join('');
+}
+
+/* ============== STREAK GRID ============== */
+function renderStreakGrid(){
+  const wrap = document.getElementById('streakGrid');
+  const today = new Date(); today.setHours(0,0,0,0);
+  // Build last 28 days (4 weeks)
+  const days = [];
+  for(let i=27;i>=0;i--){
+    const d = new Date(today); d.setDate(d.getDate()-i);
+    const dStr = d.toISOString().slice(0,10);
+    const studied = state.studiedDates.includes(dStr);
+    const isToday = i === 0;
+    const isFuture = i < 0;
+    days.push({ dStr, studied, isToday, isFuture, dow: d.getDay(), label: d.getDate() });
+  }
+  // Render in 4 rows of 7
+  let html = '';
+  for(let row=0; row<4; row++){
+    for(let col=0; col<7; col++){
+      const idx = row*7 + col;
+      const d = days[idx];
+      if(!d){ html += '<div></div>'; continue; }
+      const cls = ['streak-day'];
+      if(d.studied) cls.push('studied');
+      if(d.isToday) cls.push('today');
+      if(d.isFuture) cls.push('future');
+      html += `<div class="${cls.join(' ')}" title="${d.dStr}">${d.label}</div>`;
+    }
+  }
+  wrap.innerHTML = html;
+}
+
+/* ============== LIBRARY ============== */
+function renderLibrary(){
+  const wrap = document.getElementById('cardLibrary');
+  const q = (document.getElementById('searchInput')?.value || '').toLowerCase().trim();
+  let cards = state.cards.slice();
+  if(q) cards = cards.filter(c => c.question.toLowerCase().includes(q) || c.answer.toLowerCase().includes(q) || c.topic.toLowerCase().includes(q));
+
+  if(cards.length === 0){
+    wrap.innerHTML = `<div class="col-span-full text-center py-16 text-[var(--muted)]">
+      <i class="fa-solid fa-folder-open text-4xl mb-4 opacity-50"></i>
+      <p>${q ? 'No cards match your search.' : 'No cards yet. Create your first one.'}</p>
+    </div>`;
+    return;
+  }
+  wrap.innerHTML = cards.map(card => {
+    const total = card.timesCorrect + card.timesIncorrect;
+    const mastery = total ? Math.round((card.timesCorrect/total)*100) : 0;
+    const color = getTopicColor(card.topic);
+    return `<article class="surface p-5 hover:border-white/20 transition-all group cursor-pointer" onclick="studyCard('${card.id}')">
+      <div class="flex items-center justify-between mb-3">
+        <span class="text-[10px] uppercase tracking-wider font-bold px-2.5 py-1 rounded-md" style="background:${color}1a;color:${color}">${card.topic}</span>
+        <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+          <button class="btn-icon !w-7 !h-7 text-xs" onclick="event.stopPropagation();editCard('${card.id}')" aria-label="Edit"><i class="fa-solid fa-pen text-[10px]"></i></button>
+          <button class="btn-icon !w-7 !h-7 text-xs hover:!bg-rose-500/20 hover:!text-rose-400" onclick="event.stopPropagation();deleteCard('${card.id}')" aria-label="Delete"><i class="fa-solid fa-trash text-[10px]"></i></button>
+        </div>
+      </div>
+      <p class="font-display font-medium text-base leading-snug mb-3 line-clamp-2">${escapeHtml(card.question)}</p>
+      <p class="text-xs text-[var(--text-dim)] line-clamp-2 mb-4">${escapeHtml(card.answer)}</p>
+      <div class="flex items-center justify-between text-xs">
+        <span class="text-[var(--muted)]">${total} reviews</span>
+        <span class="font-bold tabular" style="color:${mastery>=70?'var(--mint)':mastery>=40?'var(--amber)':'var(--coral)'}">${mastery}%</span>
+      </div>
+      <div class="progress-bar mt-2"><div class="progress-fill" style="width:${mastery}%;background:linear-gradient(90deg,${color},${color}aa)"></div></div>
+    </article>`;
+  }).join('');
+}
+function escapeHtml(s){ return (s||'').replace(/[&<>"']/g, m=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m])); }
+
+function studyCard(id){
+  const card = state.cards.find(c => c.id === id);
+  if(!card) return;
+  state.currentTopic = card.topic;
+  const filtered = getFilteredCards();
+  state.currentCardIdx = filtered.findIndex(c => c.id === id);
+  if(state.currentCardIdx < 0) state.currentCardIdx = 0;
+  renderTopicChips();
+  renderCard();
+  document.getElementById('study').scrollIntoView({ behavior:'smooth', block:'start' });
+}
+
+/* ============== MODAL ============== */
+function openCardModal(cardId = null){
+  state.editingCardId = cardId;
+  const modal = document.getElementById('cardModal');
+  const title = document.getElementById('modalTitle');
+  const topicSelect = document.getElementById('modalTopic');
+  const newFlag = document.getElementById('modalNewTopicFlag');
+  const newWrap = document.getElementById('newTopicWrap');
+  const newInput = document.getElementById('modalNewTopic');
+
+  // Populate topics
+  topicSelect.innerHTML = state.topics.map(t => `<option value="${t}">${t}</option>`).join('');
+  newFlag.checked = false;
+  newWrap.style.display = 'none';
+  topicSelect.style.display = 'block';
+  newInput.value = '';
+
+  if(cardId){
+    const card = state.cards.find(c => c.id === cardId);
+    if(card){
+      title.textContent = 'Edit Card';
+      topicSelect.value = card.topic;
+      document.getElementById('modalQuestion').value = card.question;
+      document.getElementById('modalAnswer').value = card.answer;
+    }
+  } else {
+    title.textContent = 'New Flashcard';
+    document.getElementById('modalQuestion').value = '';
+    document.getElementById('modalAnswer').value = '';
+    if(state.currentTopic !== 'all') topicSelect.value = state.currentTopic;
+  }
+  modal.classList.add('active');
+  setTimeout(() => document.getElementById('modalQuestion').focus(), 200);
+}
+function closeCardModal(){ document.getElementById('cardModal').classList.remove('active'); state.editingCardId = null; }
+function editCurrentCard(){
+  const cards = getFilteredCards();
+  const card = cards[state.currentCardIdx];
+  if(card) openCardModal(card.id);
+}
+function editCard(id){ openCardModal(id); }
+
+function saveCard(event){
+  event.preventDefault();
+  const useNewTopic = document.getElementById('modalNewTopicFlag').checked;
+  const newTopicName = document.getElementById('modalNewTopic').value.trim();
+  let topic;
+  if(useNewTopic){
+    if(!newTopicName){ toast('Enter a topic name','error'); return; }
+    topic = newTopicName;
+    if(!state.topics.includes(topic)) state.topics.push(topic);
+  } else {
+    topic = document.getElementById('modalTopic').value;
+  }
+  const question = document.getElementById('modalQuestion').value.trim();
+  const answer = document.getElementById('modalAnswer').value.trim();
+  if(!question || !answer){ toast('Question and answer required','error'); return; }
+
+  if(state.editingCardId){
+    const card = state.cards.find(c => c.id === state.editingCardId);
+    if(card){ card.topic = topic; card.question = question; card.answer = answer; }
+    toast('Card updated','success');
+  } else {
+    const newCard = { id: uid(), topic, question, answer, timesCorrect:0, timesIncorrect:0, lastReviewed:null, createdAt: new Date().toISOString().slice(0,10) };
+    state.cards.unshift(newCard);
+    state.currentCardIdx = 0;
+    toast('Card created','success');
+  }
+  saveState();
+  renderTopicChips();
+  renderCard();
+  renderLibrary();
+  renderDashboard();
+  closeCardModal();
+}
+
+function deleteCurrentCard(){
+  const cards = getFilteredCards();
+  const card = cards[state.currentCardIdx];
+  if(card) deleteCard(card.id);
+}
+function deleteCard(id){
+  const card = state.cards.find(c => c.id === id);
+  if(!card) return;
+  // Custom confirm via toast-style inline? For simplicity, use a toast with action
+  // We'll do a quick inline confirm using window.confirm replacement
+  showConfirm(`Delete this card?`, `"${card.question.slice(0,60)}${card.question.length>60?'…':''}"`, () => {
+    state.cards = state.cards.filter(c => c.id !== id);
+    // Clean up empty topics? Keep them — user might re-add.
+    saveState();
+    renderTopicChips();
+    renderCard();
+    renderLibrary();
+    renderDashboard();
+    toast('Card deleted','info');
+  });
+}
+
+function showConfirm(title, message, onConfirm){
+  // Build a temporary modal-like toast
+  const container = document.getElementById('toastContainer');
+  const t = document.createElement('div');
+  t.className = 'toast info';
+  t.style.flexDirection = 'column';
+  t.style.alignItems = 'stretch';
+  t.style.gap = '10px';
+  t.style.maxWidth = '360px';
+  t.innerHTML = `
+    <div>
+      <div class="font-bold text-sm mb-1">${title}</div>
+      <div class="text-xs text-[var(--text-dim)]">${message}</div>
+    </div>
+    <div class="flex gap-2 justify-end">
+      <button class="btn btn-ghost !py-1.5 !px-3 text-xs" data-cancel>Cancel</button>
+      <button class="btn !py-1.5 !px-3 text-xs" style="background:linear-gradient(135deg,var(--coral),var(--coral-2));color:#2b0805" data-confirm>Delete</button>
+    </div>`;
+  container.appendChild(t);
+  requestAnimationFrame(() => t.classList.add('show'));
+  t.querySelector('[data-cancel]').onclick = () => { t.classList.remove('show'); setTimeout(()=>t.remove(),350); };
+  t.querySelector('[data-confirm]').onclick = () => { t.classList.remove('show'); setTimeout(()=>t.remove(),350); onConfirm(); };
+}
+
+/* ============== TOAST ============== */
+function toast(message, type='info'){
+  const container = document.getElementById('toastContainer');
+  const t = document.createElement('div');
+  t.className = `toast ${type}`;
+  const icon = type === 'success' ? 'fa-circle-check' : type === 'error' ? 'fa-circle-exclamation' : 'fa-circle-info';
+  const color = type === 'success' ? 'var(--mint)' : type === 'error' ? 'var(--coral)' : 'var(--amber)';
+  t.innerHTML = `<i class="fa-solid ${icon}" style="color:${color}"></i><span>${message}</span>`;
+  container.appendChild(t);
+  requestAnimationFrame(() => t.classList.add('show'));
+  setTimeout(() => { t.classList.remove('show'); setTimeout(()=>t.remove(), 350); }, 2800);
+}
+
+/* ============== KEYBOARD ============== */
+document.addEventListener('keydown', (e) => {
+  if(document.getElementById('cardModal').classList.contains('active')){
+    if(e.key === 'Escape') closeCardModal();
+    return;
+  }
+  if(e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+  if(e.code === 'Space'){ e.preventDefault(); flipCard(); }
+  else if(e.key === 'ArrowRight') nextCard();
+  else if(e.key === 'ArrowLeft') prevCard();
+  else if(e.key === '1') rateCard(false);
+  else if(e.key === '2') rateCard(true);
+});
+
+document.getElementById('searchInput').addEventListener('input', renderLibrary);
+
+/* ============== INIT ============== */
+function init(){
+  loadState();
+  renderTopicChips();
+  renderCard();
+  updateSessionStats();
+  renderDashboard();
+  renderStreakGrid();
+  renderLibrary();
+  setInterval(tickSessionTime, 1000);
+  tickSessionTime();
+  // Welcome toast
+  setTimeout(() => toast('Welcome back — keep the streak alive','info'), 600);
+}
+init();
+</script>
+</body>
+</html>
